@@ -38,5 +38,14 @@ class Gfx906CMake(unittest.TestCase):
         self.assertIn("set_source_files_properties(${_strata_cu} PROPERTIES LANGUAGE HIP)", tail)
         self.assertNotIn("strata_mmq", TEXT.replace("strata_mmq_ids", ""))
 
+    def test_the_gfx906_toolchain_force_includes_the_compat_runtime(self):
+        # 0.2.25+: kv_fp8.hpp spells __forceinline__ under __HIPCC__, and qsa.cu includes it (through kv_stream.hpp ->
+        # qsa_decode_attn.hpp) before its own <cuda_runtime.h>. clang HIP injects no runtime header the way nvcc does, so
+        # the toolchain force-includes the compat one into every HIP TU, as the wave32 backend's strata_hip_runtime does
+        block = re.search(r"macro\(strata_hip_gfx906_toolchain\).*?endmacro\(\)", HIP_TEXT, re.S)
+        self.assertIsNotNone(block)
+        self.assertIn('include/strata/platform/hip_compat/cuda_runtime.h" _strata_gfx906_force)', block.group(0))
+        self.assertIn('add_compile_options("$<$<COMPILE_LANGUAGE:HIP>:-include>" "$<$<COMPILE_LANGUAGE:HIP>:${_strata_gfx906_force}>")', block.group(0))
+
 if __name__ == "__main__":
     unittest.main()
