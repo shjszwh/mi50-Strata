@@ -3485,6 +3485,9 @@ __global__ void mtp_greedy_select_prob_kernel(const float* __restrict__ logits, 
                        m_out, j, m_prob, si[0], ss[0], t, kMtpPickThreads);
 }
 
+// The cluster launch is CUDA-only (sm_90+ cudaLaunchKernelEx); the HIP build keeps the plain
+// kernel below, exactly like qsa_select.cu's qsa_block_topk_cluster on this platform.
+#if !defined(__HIPCC__)
 bool mtp_pick_cluster_ok(cudaStream_t stream, cudaLaunchConfig_t& cfg, cudaLaunchAttribute (&at)[1]) {
     static std::atomic<int> ok[64]{};
     int dev = 0;
@@ -3516,6 +3519,7 @@ bool mtp_pick_cluster_ok(cudaStream_t stream, cudaLaunchConfig_t& cfg, cudaLaunc
     }
     return cur == 1;
 }
+#endif  // !__HIPCC__
 }  // namespace
 
 void mtp_greedy_select_prob(const float* logits, int n_vocab, const int32_t* dvocab,
@@ -3525,6 +3529,7 @@ void mtp_greedy_select_prob(const float* logits, int n_vocab, const int32_t* dvo
                             void* scratch, void* stream) {
     if (n_vocab <= 0 || logits == nullptr || scratch == nullptr) return;
     cudaStream_t s = (cudaStream_t) stream;
+#if !defined(__HIPCC__)
     cudaLaunchConfig_t cfg{};
     cudaLaunchAttribute at[1];
     if (mtp_pick_cluster_ok(s, cfg, at)) {
@@ -3537,6 +3542,7 @@ void mtp_greedy_select_prob(const float* logits, int n_vocab, const int32_t* dvo
         }
         return;
     }
+#endif  // !__HIPCC__
     mtp_greedy_select_prob_kernel<<<kMtpPickBlocks, kMtpPickThreads, 0, s>>>(
         logits, n_vocab, dvocab, R_src, R_stride, row_dev, R_dst, out_ids, out_probs,
         tok_dst, m_out, j, m_prob, (MtpPickScratch*) scratch);
